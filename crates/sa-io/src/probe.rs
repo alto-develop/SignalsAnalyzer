@@ -224,6 +224,12 @@ impl FileProbe {
                 if f.truncated {
                     s.push_str(", truncated");
                 }
+                if let Some(c) = f.center_hz() {
+                    s.push_str(&format!(", centre {}", sigmf::hz_text(c)));
+                }
+                if let Some(t) = f.start_utc() {
+                    s.push_str(&format!(", {t}"));
+                }
                 s
             }
             ProbeKind::Sigmf(r) => {
@@ -285,6 +291,18 @@ impl FileProbe {
                 ];
                 if f.format_tag != f.raw_format_tag {
                     v.push(format!("Sub-format = {} ({})", f.format_tag, f.codec));
+                }
+                if f.rf64 {
+                    v.push("RF64".to_string());
+                }
+                if let Some(c) = f.center_hz() {
+                    v.push(format!("Centre frequency = {}", sigmf::hz_text(c)));
+                }
+                if let Some(t) = f.start_utc() {
+                    v.push(format!("Date/time = {t}"));
+                }
+                if let Some(m) = f.auxi.as_ref().and_then(|a| a.radio_model.as_deref()) {
+                    v.push(format!("Radio = {m}"));
                 }
                 v
             }
