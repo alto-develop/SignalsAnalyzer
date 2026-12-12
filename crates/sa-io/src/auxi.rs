@@ -61,13 +61,15 @@ impl AuxiInfo {
 fn decode_text(b: &[u8]) -> String {
     let b = &b[..b.len().min(MAX_AUXI)];
     let utf16 = |bytes: &[u8], le: bool| {
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|p| {
+        // An odd trailing byte (truncated chunk) is dropped.
+        let (pairs, _) = bytes.as_chunks::<2>();
+        let units: Vec<u16> = pairs
+            .iter()
+            .map(|&p| {
                 if le {
-                    u16::from_le_bytes([p[0], p[1]])
+                    u16::from_le_bytes(p)
                 } else {
-                    u16::from_be_bytes([p[0], p[1]])
+                    u16::from_be_bytes(p)
                 }
             })
             .collect();
@@ -83,11 +85,15 @@ fn decode_text(b: &[u8]) -> String {
         let head = &b[..b.len().min(64)];
         let nul_odd = head.len() >= 4
             && head
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .all(|p| p[0] != 0 && p[1] == 0 && p[0].is_ascii());
         let nul_even = head.len() >= 4
             && head
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .all(|p| p[0] == 0 && p[1] != 0 && p[1].is_ascii());
         if nul_odd {
             utf16(b, true)
