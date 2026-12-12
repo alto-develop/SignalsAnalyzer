@@ -234,11 +234,14 @@ fn only_fmt_chunk() {
 }
 
 #[test]
-fn rf64_is_reported_not_panicking() {
-    let mut bytes = wav(&fmt_pcm(1, 1, 8000, 16), &[0, 0]);
+fn rf64_without_ds64_reads_when_sizes_are_real() {
+    // F-8: RF64 is supported (see f8_rf64_auxi.rs); one without ds64 but with real chunk sizes
+    // still reads, and the container is reported.
+    let mut bytes = wav(&fmt_pcm(1, 1, 8000, 16), &[0, 0x40]);
     bytes[0..4].copy_from_slice(b"RF64");
-    let err = WavFile::from_bytes(bytes).unwrap_err();
-    assert!(err.to_string().contains("RF64"), "{err}");
+    let w = WavFile::from_bytes(bytes).unwrap();
+    assert!(w.format().rf64 && w.format().ds64.is_none());
+    assert_eq!(real(&w, 0), vec![0.5]);
 }
 
 #[test]

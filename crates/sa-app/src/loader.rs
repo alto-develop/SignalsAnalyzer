@@ -549,7 +549,7 @@ pub fn load_with(
     let res = match source {
         LoadSource::Wav(sel) => WavFile::open(&path).and_then(|w| {
             let f = w.format();
-            let details = vec![
+            let mut details = vec![
                 (
                     "Codec".to_string(),
                     format!("{} (format tag 0x{:04X})", f.codec, f.raw_format_tag),
@@ -558,18 +558,35 @@ pub fn load_with(
                 ("Bits per sample".into(), f.bits_per_sample.to_string()),
                 ("Chunks".into(), f.chunks.join(", ")),
             ];
+            // SDR recordings (F-9): the `auxi` chunk's centre frequency, time and recorder.
+            if f.rf64 {
+                details.push(("Container".into(), "RF64".into()));
+            }
+            if let Some(c) = f.center_hz() {
+                details.push(("Centre frequency".into(), sa_io::sigmf::hz_text(c)));
+            }
+            if let Some(t) = f.start_utc() {
+                details.push(("Date/time".into(), t.to_string()));
+            }
+            if let Some(a) = &f.auxi {
+                if let Some(m) = &a.radio_model {
+                    details.push(("Radio".into(), m.clone()));
+                }
+                if let Some(r) = a.recorder() {
+                    details.push(("Recorder".into(), r));
+                }
+            }
             let sig = w.read_segment_with_progress(sel, segment, &mut progress)?;
             let sel_json = match sel {
                 ChannelSelection::Single(c) => json!({"channel": c}),
                 ChannelSelection::Iq { i, q } => json!({"iq": [i, q]}),
             };
+            let mut open_params = json!({"path": path, "selection": sel_json});
+            if let (Some(c), Some(o)) = (f.center_hz(), open_params.as_object_mut()) {
+                o.insert("frequency".into(), json!(c));
+            }
             let meta = f.sa_meta.clone();
-            Ok((
-                sig,
-                OpRecord::new("open_wav", json!({"path": path, "selection": sel_json})),
-                details,
-                meta,
-            ))
+            Ok((sig, OpRecord::new("open_wav", open_params), details, meta))
         }),
         LoadSource::Raw(fmt) => RawFile::open(&path, fmt).and_then(|r| {
             let mut details = vec![("File size".to_string(), format!("{} bytes", r.file_len()))];
@@ -693,7 +710,7 @@ pub fn load_with(
         params.hz_scale = false;
     }
     // A SigMF recording's RF centre (captures[0] core:frequency) follows the document.
-    if op.name == "open_sigmf"
+    if matches!(op.name.as_str(), "open_sigmf" | "open_wav")
         && let Some(f) = op.params.get("frequency").and_then(|f| f.as_f64())
     {
         params.rf_centre = Some(f);
