@@ -114,8 +114,9 @@ fn lut_endpoints_and_shape() {
         assert_ne!(lut[255], BACKGROUND, "{p:?}");
         // Adjacent entries change smoothly (no jumps > 1/8 of the range per channel).
         for w in lut.windows(2) {
-            for ch in 0..3 {
-                let d = (i32::from(w[1][ch]) - i32::from(w[0][ch])).abs();
+            // RGB only; alpha is checked above.
+            for (ch, (&a, &b)) in w[0].iter().zip(&w[1]).take(3).enumerate() {
+                let d = (i32::from(b) - i32::from(a)).abs();
                 assert!(d <= 32, "{p:?}: jump {d} in channel {ch}");
             }
         }

@@ -69,3 +69,6 @@ jobs:
       - name: Slow signal sweeps
         shell: bash
         run: scripts/test.sh slow
+      # The 200 ms cancel limit (G-6) applies to release builds only.
+      - name: Cancel latency (release)
+        run: cargo test --release -p sa-dsp --test m2_cancel

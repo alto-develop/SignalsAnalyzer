@@ -3618,7 +3618,6 @@ mod tests {
         for _ in 0..3 {
             h.frame(Vec::new(), &mut f);
         }
-        drop(f);
         let ChRects {
             plot: spec,
             scale,

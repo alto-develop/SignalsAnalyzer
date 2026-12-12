@@ -171,11 +171,11 @@ impl Problem<'_> {
     fn ls(&self, m: &[f64]) -> (f64, f64, f64) {
         let (mut sy, mut sm, mut smm, mut sym) = (0.0, 0.0, 0.0, 0.0);
         let cnt = (self.i1 - self.i0) as f64;
-        for j in self.i0..self.i1 {
-            sy += self.y[j];
-            sm += m[j];
-            smm += m[j] * m[j];
-            sym += self.y[j] * m[j];
+        for (&y, &mj) in self.y.iter().zip(m).take(self.i1).skip(self.i0) {
+            sy += y;
+            sm += mj;
+            smm += mj * mj;
+            sym += y * mj;
         }
         let den = cnt * smm - sm * sm;
         let amp = if den > 0.0 {
@@ -185,8 +185,8 @@ impl Problem<'_> {
         };
         let off = (sy - amp * sm) / cnt;
         let mut r = 0.0;
-        for j in self.i0..self.i1 {
-            r += (self.y[j] - off - amp * m[j]).powi(2);
+        for (&y, &mj) in self.y.iter().zip(m).take(self.i1).skip(self.i0) {
+            r += (y - off - amp * mj).powi(2);
         }
         (amp, off, (r / cnt).sqrt())
     }
@@ -234,8 +234,8 @@ impl Problem<'_> {
         // Without an LPF the pulse is exact; with one the flip test uses the unfiltered
         // pulse as an approximation (the LPF is wide: ≥ Br).
         let mut flips = 0;
-        for k in 0..amps.len() {
-            let ak = amps[k];
+        for (k, a) in amps.iter_mut().enumerate() {
+            let ak = *a;
             if ak == 0.0 {
                 continue;
             }
@@ -246,14 +246,14 @@ impl Problem<'_> {
                 continue;
             }
             let mut delta = 0.0;
-            for j in j0..j1 {
+            for (j, (&y, &mj)) in self.y.iter().zip(&m).enumerate().take(j1).skip(j0) {
                 let g = tab.at((j as f64 - c) / self.sps);
-                let cur = self.y[j] - off - amp * m[j];
+                let cur = y - off - amp * mj;
                 let new = cur + amp * 2.0 * ak * g;
                 delta += new * new - cur * cur;
             }
             if delta < 0.0 {
-                amps[k] = -ak;
+                *a = -ak;
                 flips += 1;
                 for (j, mj) in m.iter_mut().enumerate().take(j1).skip(j0) {
                     *mj -= 2.0 * ak * tab.at((j as f64 - c) / self.sps);

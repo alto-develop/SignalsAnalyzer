@@ -714,14 +714,12 @@ mod tests {
         let mut out = Vec::new();
         let mut f = |ui: &mut egui::Ui| w.bar.ui(ui, false, false, &mut out);
         h.frame(Vec::new(), &mut f);
-        drop(f);
         let at = w.bar.carrier_field.center();
         assert_eq!(w.bar.carrier_text, "1336.1235");
         let mut f = |ui: &mut egui::Ui| w.bar.ui(ui, false, false, &mut out);
         h.click(at, PointerButton::Primary, &mut f);
         h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
         h.frame(Vec::new(), &mut f);
-        drop(f);
         assert_eq!(w.params().1, 1_336.123_456_7);
         // A typed value is taken.
         let mut f = |ui: &mut egui::Ui| w.bar.ui(ui, false, false, &mut out);
@@ -730,7 +728,6 @@ mod tests {
         h.key(egui::Key::Backspace, &mut f);
         h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
         h.frame(Vec::new(), &mut f);
-        drop(f);
         assert_eq!(w.params().1, 1336.123);
         // Typing then Esc reverts: the carrier and its text stay.
         let mut f = |ui: &mut egui::Ui| w.bar.ui(ui, false, false, &mut out);
@@ -739,7 +736,6 @@ mod tests {
         h.frame(vec![egui::Event::Text("9".into())], &mut f);
         h.key(egui::Key::Escape, &mut f);
         h.frame(Vec::new(), &mut f);
-        drop(f);
         assert_eq!(w.params().1, 1336.123);
         assert_eq!(w.bar.carrier_text, "1336.123");
         assert!(!w.bar.carrier_edited);

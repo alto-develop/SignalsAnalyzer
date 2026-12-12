@@ -480,13 +480,10 @@ pub(crate) fn pseudo_ofdm_impl(p: &PseudoOfdmParams, t: &Ticker<'_>) -> Result<S
     let mut rng = Rng::new(p.seed);
     let mut bits = vec![vec![1.0f64; p.tones]; nsym];
     for k in 1..nsym {
-        for c in 0..p.tones {
+        let (done, rest) = bits.split_at_mut(k);
+        for (b, &prev) in rest[0].iter_mut().zip(&done[k - 1]) {
             let flip = rng.next_u64() % 2 == 1;
-            bits[k][c] = if flip {
-                -bits[k - 1][c]
-            } else {
-                bits[k - 1][c]
-            };
+            *b = if flip { -prev } else { prev };
         }
     }
     // Half-sine envelope: mean power 1/2 per tone (complex), 1/4 (real).

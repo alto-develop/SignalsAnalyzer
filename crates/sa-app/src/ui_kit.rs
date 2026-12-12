@@ -793,7 +793,6 @@ mod tests {
                 h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
             }
             h.frame(Vec::new(), &mut f);
-            drop(f);
             assert_eq!(v, want, "enter_only {enter_only}, by Enter {by_enter}");
             assert_eq!(changed, want != 0.0);
         }
@@ -838,7 +837,6 @@ mod tests {
                 }
             }
             h.frame(Vec::new(), &mut f);
-            drop(f);
             if leave == "edit" {
                 assert_eq!(v, 33.33333, "{leave}");
                 assert!(changed, "{leave}");
@@ -874,7 +872,6 @@ mod tests {
         assert_eq!(shown.as_deref(), Some("0:125.666.667"));
         h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
         h.frame(Vec::new(), &mut f);
-        drop(f);
         assert_eq!(v, period);
         assert!(!changed);
     }
@@ -896,13 +893,11 @@ mod tests {
             &mut f,
         );
         h.frame(Vec::new(), &mut f);
-        drop(f);
         assert_eq!(pos, 0.0, "thumb click");
         let mut f = |ui: &mut egui::Ui| {
             scroll_bar_at(ui, "sb", rect, true, &mut pos, 10.0, 100.0);
         };
         h.click(egui::pos2(400.0, 107.0), PointerButton::Primary, &mut f);
-        drop(f);
         assert_eq!(pos, 10.0, "track click pages");
     }
 

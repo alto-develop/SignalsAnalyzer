@@ -395,7 +395,6 @@ fn escape_after_an_edit_reverts() {
         // Clicking somewhere afterwards does not commit the edit late.
         h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
         h.frame(Vec::new(), &mut f);
-        drop(f);
         assert_eq!(v, BR, "enter_only {enter_only}");
         assert!(!changed, "enter_only {enter_only}");
         let shown = h
@@ -429,7 +428,6 @@ fn enter_only_field_commits_on_enter_only() {
     h.key(Key::Backspace, &mut f);
     h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert_eq!(v, full);
     // Edit and Enter: committed.
     let mut f = |ui: &mut egui::Ui| {
@@ -441,7 +439,6 @@ fn enter_only_field_commits_on_enter_only() {
     h.key(Key::Backspace, &mut f);
     h.key(Key::Enter, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert_eq!(v, 1199.90139123);
 }
 
@@ -471,7 +468,6 @@ fn edit_combo_unedited_keeps_full_precision() {
     h.click(rect.get().center(), PointerButton::Primary, &mut f);
     h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert_eq!(v, BR);
     assert!(!changed);
 }
@@ -501,7 +497,6 @@ fn explorer_rate_field_unedited_keeps_full_precision() {
         h.key(k, &mut f);
         h.frame(Vec::new(), &mut f);
     }
-    drop(f);
     assert_eq!(v, full);
 }
 
@@ -647,7 +642,6 @@ fn fsk_br_keeps_full_precision() {
     h.click(field.center(), PointerButton::Primary, &mut f);
     h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert_eq!(w.params.br, full, "unedited Enter / click out");
     let mut f = |ui: &mut egui::Ui| {
         w.ui(ui, &params, &sel);
@@ -657,7 +651,6 @@ fn fsk_br_keeps_full_precision() {
     h.key(Key::Backspace, &mut f);
     h.key(Key::Enter, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert_eq!(w.params.br, 1199.90139123, "edit + Enter commits");
 }
 
@@ -690,7 +683,6 @@ fn vmw_ts_round_trip() {
     h.click(field.center(), PointerButton::Primary, &mut f);
     h.click(Harness::nowhere(), PointerButton::Primary, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert_eq!(p.period(), period, "unedited: period unchanged");
     // Type a new TS and Enter.
     let mut f = |ui: &mut egui::Ui| {
@@ -704,7 +696,6 @@ fn vmw_ts_round_trip() {
     h.type_text("0:250.000.000", &mut f);
     h.key(Key::Enter, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert!((p.period() - 0.25).abs() < 1e-15, "{}", p.period());
     assert_eq!(crate::ui_kit::ts_field_text(p.period()), "0:250.000.000");
     // A plain number (seconds).
@@ -719,7 +710,6 @@ fn vmw_ts_round_trip() {
     h.type_text("0.0333", &mut f);
     h.key(Key::Enter, &mut f);
     h.frame(Vec::new(), &mut f);
-    drop(f);
     assert!((p.period() - 0.0333).abs() < 1e-15, "{}", p.period());
     assert_eq!(crate::ui_kit::ts_field_text(p.period()), "0:033.300.000");
 }

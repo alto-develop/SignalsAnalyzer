@@ -393,12 +393,11 @@ fn minimize_restore_cycles_preserve_rects() {
         let ids = m.mdi.arrangeable(&m.ctx);
         m.mdi.restore_all(&ids);
         m.settle(area);
-        for k in 0..7 {
+        for (k, &before) in r0.iter().enumerate() {
             assert!(
-                near(m.rect(k), r0[k], 2.0),
-                "cycle {cycle} k {k}: {:?} vs {:?}",
-                m.rect(k),
-                r0[k]
+                near(m.rect(k), before, 2.0),
+                "cycle {cycle} k {k}: {:?} vs {before:?}",
+                m.rect(k)
             );
             assert!(!m.mdi.is_collapsed(m.ids[k]));
         }

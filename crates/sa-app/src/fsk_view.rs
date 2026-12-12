@@ -2828,7 +2828,6 @@ mod tests {
             h.click(down.center(), PointerButton::Primary, &mut f);
             want -= d;
         }
-        drop(f);
         assert!((br - 1211.11111).abs() < 1e-9, "{br}");
         assert!((br - want).abs() < 1e-6);
         // Type a value: committed by Enter only.
@@ -2852,7 +2851,6 @@ mod tests {
         h.type_text("4800", &mut f);
         h.key(egui::Key::Enter, &mut f);
         h.frame(Vec::new(), &mut f);
-        drop(f);
         assert_eq!(br, 4800.0);
     }
 
@@ -2885,7 +2883,6 @@ mod tests {
             w.levels_view(ui, rect, &resp);
         };
         h.frame(Vec::new(), &mut f);
-        drop(f);
         let (vlo, vhi) = w.value_range();
         let y_of = |v: f64| rect.bottom() - ((v - vlo) / (vhi - vlo)) as f32 * rect.height();
         let lines = w.result.as_ref().unwrap().lines.clone();

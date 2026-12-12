@@ -159,12 +159,11 @@ fn scipy_reference_values() {
         (WindowKind::Blackman, blackman8),
     ] {
         let w = Window::new(kind, 8);
-        for i in 0..8 {
+        assert_eq!(w.coeffs.len(), r.len());
+        for (i, (&c, want)) in w.coeffs.iter().zip(r).enumerate() {
             assert!(
-                (w.coeffs[i] - r[i]).abs() < 1e-15 + 1e-12,
-                "{kind:?}[{i}] {} vs {}",
-                w.coeffs[i],
-                r[i]
+                (c - want).abs() < 1e-15 + 1e-12,
+                "{kind:?}[{i}] {c} vs {want}"
             );
         }
     }
