@@ -2344,6 +2344,46 @@ fn info(a: &InfoArgs, out: &mut impl Write) -> Result<()> {
     writeln!(out, "Frames: {}", f.frames)?;
     writeln!(out, "Duration: {:.6} s", f.duration_secs())?;
     writeln!(out, "Chunks: {}", f.chunks.join(", "))?;
+    if let Some(d) = &f.ds64 {
+        writeln!(
+            out,
+            "Container: RF64 (ds64 data size {} bytes{})",
+            d.data_size,
+            if f.sample_count_mismatch() {
+                format!(
+                    "; sampleCount {} ignored, {} frames from the data size",
+                    d.sample_count, f.frames
+                )
+            } else {
+                String::new()
+            }
+        )?;
+    } else if f.rf64 {
+        writeln!(out, "Container: RF64 (no usable ds64 chunk)")?;
+    }
+    if let Some(a) = &f.auxi {
+        if let Some(c) = a.center_hz {
+            writeln!(out, "Centre frequency (auxi): {}", sa_io::sigmf::hz_text(c))?;
+        }
+        if let Some(t) = &a.start_utc {
+            writeln!(out, "Date/time (auxi): {t}")?;
+        }
+        if let Some(m) = &a.radio_model {
+            writeln!(out, "Radio (auxi): {m}")?;
+        }
+        if let Some(r) = a.recorder() {
+            writeln!(out, "Recorder (auxi): {r}")?;
+        }
+        if let Some(sr) = a.sample_rate
+            && (sr - f64::from(f.sample_rate)).abs() > 0.5
+        {
+            writeln!(
+                out,
+                "Warning: auxi sample rate {sr} Hz differs from the fmt chunk; using {} Hz",
+                f.sample_rate
+            )?;
+        }
+    }
     if f.truncated {
         writeln!(out, "Warning: data chunk is truncated")?;
     }

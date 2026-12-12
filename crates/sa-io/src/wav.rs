@@ -8,6 +8,12 @@
 //! The parser never panics or loops on malformed input: every chunk advances the cursor by at
 //! least 8 bytes and all reads are bounds-checked. A `data` chunk whose declared size exceeds
 //! the file (truncated or still-recording files) is clamped to the available bytes.
+//!
+//! RF64 / BW64 (F-8, > 4 GiB): the `ds64` chunk gives the 64-bit `data` size, used when the
+//! `data` size field is `0xFFFFFFFF`; chunk sizes are handled as `u64` and clamped to the file
+//! length. `ds64.sampleCount` is never trusted (SDR Console writes channels x frames there):
+//! the frame count is `data size / block align`. The `auxi` chunk (SDR Console /
+//! SDR-Radio.com XML: centre frequency, start time) is parsed by [`crate::auxi`].
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -15,6 +21,7 @@ use std::sync::Arc;
 
 use sa_core::{Complex32, Samples, Signal, SignalInfo};
 
+use crate::auxi::{AuxiInfo, MAX_AUXI, parse_auxi};
 use crate::error::{Error, Result};
 use crate::sample::{Endianness, SampleType};
 use crate::segment::{Extent, Segment};
@@ -97,6 +104,18 @@ pub(crate) fn collect_frames<T: Default>(
 /// written, bytes: a corrupt or crafted file cannot make the loader allocate more.
 pub const MAX_SA_META: usize = 1 << 20;
 
+/// The 64-bit sizes of an RF64 `ds64` chunk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ds64 {
+    /// Size of the whole file minus 8, as declared.
+    pub riff_size: u64,
+    /// Size of the `data` chunk in bytes, as declared.
+    pub data_size: u64,
+    /// `sampleCount` as declared. Informational only: some writers store the number of values
+    /// (channels x frames) instead of frames, so it is never used to size the data.
+    pub sample_count: u64,
+}
+
 /// Parsed header of a WAV file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WavFormat {
@@ -142,9 +161,32 @@ pub struct WavFormat {
     /// Signals Analyzer metadata (`saOP` chunk, UTF-8 JSON), if present and at most
     /// [`MAX_SA_META`] bytes (larger chunks are ignored).
     pub sa_meta: Option<String>,
+    /// `true` for an `RF64` / `BW64` container.
+    pub rf64: bool,
+    /// The `ds64` chunk of an RF64 file, if present and complete.
+    pub ds64: Option<Ds64>,
+    /// What the `auxi` chunk (SDR Console / SDR-Radio.com XML) tells: centre frequency, start
+    /// time, recorder. `None` without an `auxi` chunk or if its payload is not understood.
+    pub auxi: Option<Box<AuxiInfo>>,
 }
 
 impl WavFormat {
+    /// RF centre frequency in Hz from the `auxi` chunk.
+    pub fn center_hz(&self) -> Option<f64> {
+        self.auxi.as_ref().and_then(|a| a.center_hz)
+    }
+
+    /// Start time (ISO 8601 UTC) from the `auxi` chunk.
+    pub fn start_utc(&self) -> Option<&str> {
+        self.auxi.as_ref().and_then(|a| a.start_utc.as_deref())
+    }
+
+    /// `true` if `ds64.sampleCount` differs from the frame count derived from the data size
+    /// (the frame count wins; SDR Console files do this).
+    pub fn sample_count_mismatch(&self) -> bool {
+        self.ds64.is_some_and(|d| d.sample_count != self.frames)
+    }
+
     /// Duration in seconds.
     pub fn duration_secs(&self) -> f64 {
         if self.sample_rate == 0 {
@@ -212,16 +254,11 @@ pub fn parse_wav(bytes: &[u8]) -> Result<WavFormat> {
     if bytes.len() < 12 {
         return Err(Error::NotWav("file is shorter than a RIFF header".into()));
     }
-    match &bytes[0..4] {
-        b"RIFF" => {}
-        b"RF64" => {
-            // TODO(F-8): RF64/BW64 (ds64 chunk) for > 4 GiB recordings.
-            return Err(Error::InvalidWav(
-                "RF64 (> 4 GiB WAV) is not supported yet".into(),
-            ));
-        }
+    let rf64 = match &bytes[0..4] {
+        b"RIFF" => false,
+        b"RF64" | b"BW64" => true,
         _ => return Err(Error::NotWav("missing RIFF signature".into())),
-    }
+    };
     if &bytes[8..12] != b"WAVE" {
         return Err(Error::NotWav("RIFF file is not of type WAVE".into()));
     }
@@ -232,17 +269,56 @@ pub fn parse_wav(bytes: &[u8]) -> Result<WavFormat> {
     let mut data: Option<(usize, usize, bool)> = None;
     let mut chunks = Vec::new();
     let mut data_size_unknown = false;
+    let mut ds64: Option<Ds64> = None;
+    // `ds64` table: (chunk id, 64-bit size) of non-`data` chunks whose size field is 0xFFFFFFFF.
+    let mut ds64_table: Vec<([u8; 4], u64)> = Vec::new();
+    let mut auxi: Option<Box<AuxiInfo>> = None;
     // The RIFF size field is frequently wrong in the wild; walk the real file instead.
     let mut pos = 12usize;
     while pos + 8 <= bytes.len() {
         let id = &bytes[pos..pos + 4];
-        let declared = u32_at(bytes, pos + 4) as usize;
+        let raw_size = u32_at(bytes, pos + 4);
         let body = pos + 8;
-        let available = bytes.len() - body;
-        let len = declared.min(available);
+        let available = (bytes.len() - body) as u64;
+        // RF64: a size field of 0xFFFFFFFF stands for the 64-bit size from `ds64`.
+        let resolved = if rf64 && raw_size == u32::MAX {
+            if id == b"data" {
+                ds64.map(|d| d.data_size).filter(|&s| s > 0)
+            } else {
+                ds64_table
+                    .iter()
+                    .find(|(t, _)| t == id)
+                    .map(|&(_, size)| size)
+            }
+        } else {
+            None
+        };
+        let declared = resolved.unwrap_or(u64::from(raw_size));
+        let len = declared.min(available) as usize;
         chunks.push(chunk_id(id));
         match id {
             b"fmt " if fmt.is_none() => fmt = Some(&bytes[body..body + len]),
+            b"ds64" if rf64 && ds64.is_none() && len >= 28 => {
+                let u64_at = |o: usize| {
+                    u64::from_le_bytes(bytes[body + o..body + o + 8].try_into().expect("8 bytes"))
+                };
+                ds64 = Some(Ds64 {
+                    riff_size: u64_at(0),
+                    data_size: u64_at(8),
+                    sample_count: u64_at(16),
+                });
+                let n = (u32_at(bytes, body + 24) as usize).min((len - 28) / 12);
+                for i in 0..n {
+                    let e = body + 28 + 12 * i;
+                    ds64_table.push((
+                        bytes[e..e + 4].try_into().expect("4 bytes"),
+                        u64::from_le_bytes(bytes[e + 4..e + 12].try_into().expect("8 bytes")),
+                    ));
+                }
+            }
+            b"auxi" if auxi.is_none() => {
+                auxi = parse_auxi(&bytes[body..body + len.min(MAX_AUXI)]).map(Box::new)
+            }
             b"saSR" if len >= 8 => {
                 let v = f64::from_le_bytes(bytes[body..body + 8].try_into().expect("8 bytes"));
                 exact_sr = Some(v);
@@ -256,10 +332,12 @@ pub fn parse_wav(bytes: &[u8]) -> Result<WavFormat> {
                 if declared == 0 && available > 0 && !looks_like_chunk(&bytes[body..]) {
                     // Size never filled in (recording still in progress or the recorder
                     // crashed): the samples run to the end of the file.
-                    data = Some((body, available, false));
+                    data = Some((body, available as usize, false));
                     data_size_unknown = true;
                     break;
                 }
+                // 0xFFFFFFFF without a usable `ds64` size (streamed, or RF64 with a missing /
+                // truncated `ds64`) is clamped to the file and flagged truncated.
                 data = Some((body, len, declared > available));
             }
             _ => {}
@@ -268,7 +346,7 @@ pub fn parse_wav(bytes: &[u8]) -> Result<WavFormat> {
             break;
         }
         // Chunks are word-aligned: odd sizes are followed by one pad byte.
-        pos = body.saturating_add(declared).saturating_add(declared & 1);
+        pos = body.saturating_add((declared + (declared & 1)) as usize);
     }
 
     let fmt = fmt.ok_or_else(|| Error::InvalidWav("missing 'fmt ' chunk".into()))?;
@@ -362,6 +440,9 @@ pub fn parse_wav(bytes: &[u8]) -> Result<WavFormat> {
         truncated,
         data_size_unknown,
         chunks,
+        rf64,
+        ds64,
+        auxi,
     })
 }
 

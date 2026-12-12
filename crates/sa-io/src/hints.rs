@@ -20,7 +20,16 @@
 //!   prefix) or a gqrx name, and must be within [`SR_RANGE`];
 //! * `Hz` / `kHz` / `MHz` / `GHz` tokens are always the *centre* frequency, never the sample rate
 //!   (`rec_48kHz.cs16` gives centre 48 kHz and no rate — the dialog / `--raw-sr` decides); the
-//!   centre must be within [`CENTER_RANGE`] and is informational only.
+//!   centre must be within [`CENTER_RANGE`] and is informational only;
+//! * one narrow exception, the scanner naming `<station>_<centre>kHz_<rate>Hz_<date>_…`
+//!   (`hard_neg_FT8_40m_7074kHz_12800Hz_20261212_093451_SNR9.0.cf64`): a `<n>kHz` / `<n>MHz`
+//!   segment *immediately* followed (one `_`) by a plain `<n>Hz` segment of 1000 Hz up to (not
+//!   including) 10 MHz is centre + sample rate ([`scanner_pair`]). It only applies when the name
+//!   has no explicit rate token (`SPS`, gqrx), so every other style keeps its meaning
+//!   (`SDRSharp_…_14070000Hz_IQ.wav`, `…_14485kHz.wav_10845000HZ_48000SPS.cf32`).
+//!
+//! A `.sigmf-meta` next to the data and the user's explicit options (`--raw-sr`, Use options)
+//! always win over all name hints; this module only supplies defaults.
 
 use std::io::Read;
 use std::path::Path;
@@ -185,6 +194,42 @@ fn trailing_stripped(
     }
 }
 
+/// Plain `<number>Hz` / `<number>kHz` / `<number>MHz` segment, whole (no extension, no prefix
+/// letters): `(value in Hz, has an SI prefix)`.
+fn whole_hz_segment(seg: &str) -> Option<(f64, bool)> {
+    let (v, unit) = number_with_unit(seg)?;
+    let prefixed = match seg.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.') {
+        u if u.eq_ignore_ascii_case("hz") => false,
+        u if u.eq_ignore_ascii_case("khz") || u.eq_ignore_ascii_case("mhz") => true,
+        _ => return None,
+    };
+    (unit == "hz").then_some((v, prefixed))
+}
+
+/// The scanner naming `…_<centre>kHz_<rate>Hz_…`: a `kHz` / `MHz` segment immediately followed
+/// by a plain `Hz` segment (the last segment may carry the file extension, `…_12800Hz.cf32`)
+/// whose value is a plausible sample rate: at least 1000 Hz and below 10 MHz (a larger value in
+/// Hz is far more likely a second frequency). Returns `(centre Hz, sample rate Hz)` of the first
+/// such pair.
+fn scanner_pair(name: &str) -> Option<(f64, f64)> {
+    let segs: Vec<&str> = name.split('_').collect();
+    segs.windows(2).find_map(|w| {
+        let (centre, prefixed) = whole_hz_segment(w[0])?;
+        if !prefixed || !CENTER_RANGE.contains(&centre) {
+            return None;
+        }
+        // The rate segment, also without its trailing ".ext" segments.
+        let mut cand = w[1];
+        let rate = loop {
+            if let Some((r, false)) = whole_hz_segment(cand) {
+                break r;
+            }
+            cand = cand.rsplit_once('.')?.0;
+        };
+        (1000.0..10e6).contains(&rate).then_some((centre, rate))
+    })
+}
+
 impl RawHints {
     /// Hints from the extension and the file name of `path`.
     pub fn from_path(path: &Path) -> RawHints {
@@ -256,6 +301,12 @@ impl RawHints {
                     _ => {}
                 }
             }
+        }
+        if self.sample_rate.is_none()
+            && let Some((centre, rate)) = scanner_pair(name)
+        {
+            self.center_hz = Some(centre);
+            self.sample_rate = Some(rate);
         }
     }
 
@@ -345,6 +396,94 @@ mod tests {
         assert_eq!(h.sample_rate, Some(250e3));
         assert_eq!(h.sample_type, Some(SampleType::I16));
         assert!(RawHints::from_path(Path::new("plain.bin")).is_empty());
+    }
+
+    #[test]
+    fn scanner_names_give_centre_and_rate() {
+        let n = "wefax_DWD_Pinneberg_3855_3855kHz_12800Hz_20261211_234510_SNR18.4.cf32";
+        let h = RawHints::from_path(Path::new(n));
+        assert_eq!(h.center_hz, Some(3_855_000.0));
+        assert_eq!(h.sample_rate, Some(12_800.0));
+        assert_eq!(
+            (h.sample_type, h.interleaved_iq),
+            (Some(SampleType::F32), Some(true))
+        );
+        let n = "hard_neg_FT8_40m_7074kHz_12800Hz_20261212_093451_SNR9.0.cf64";
+        let h = RawHints::from_path(Path::new(n));
+        assert_eq!(h.center_hz, Some(7_074_000.0));
+        assert_eq!(h.sample_rate, Some(12_800.0));
+        assert_eq!(
+            (h.sample_type, h.interleaved_iq),
+            (Some(SampleType::F64), Some(true))
+        );
+        // Rate last (extension on it), MHz centre, lower-case units, directory in the path.
+        let h = RawHints::from_path(Path::new("/d/x_7.074MHz_12800hz.cu8"));
+        assert_eq!(
+            (h.center_hz, h.sample_rate),
+            (Some(7.074e6), Some(12_800.0))
+        );
+        // A real-valued `.f32` takes the name rule too (extension decides only the type).
+        let h = RawHints::from_path(Path::new(
+            "hard_neg_FT8_40m_7074kHz_12800Hz_20261212_093451_SNR9.0.f32",
+        ));
+        assert_eq!(
+            (h.center_hz, h.sample_rate),
+            (Some(7.074e6), Some(12_800.0))
+        );
+        assert_eq!(
+            (h.sample_type, h.interleaved_iq),
+            (Some(SampleType::F32), Some(false))
+        );
+    }
+
+    #[test]
+    fn scanner_rule_is_narrow() {
+        // Unchanged: lone Hz / kHz tokens are centres, never rates.
+        let h = RawHints::from_path(Path::new("SDRSharp_20200101_120000Z_14070000Hz_IQ.wav"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(14_070_000.0), None));
+        let h = RawHints::from_path(Path::new("HDSDR_20200101_120000Z_7100kHz_RF.wav"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(7_100_000.0), None));
+        let h = RawHints::from_path(Path::new("rec_48kHz.cs16"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(48e3), None));
+        // Hz first, then kHz: not the pattern (last Hz-type token is the centre as before).
+        let h = RawHints::from_path(Path::new("x_12800Hz_7074kHz.cf32"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(7_074_000.0), None));
+        // Not immediately adjacent / other separators.
+        let h = RawHints::from_path(Path::new("x_7074kHz_FT8_12800Hz.cf32"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(12_800.0), None));
+        let h = RawHints::from_path(Path::new("x_7074kHz-12800Hz.cf32"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(12_800.0), None));
+        // Rate below 1000 Hz, rate with an SI prefix, GHz centre, value that is a frequency.
+        let h = RawHints::from_path(Path::new("x_7074kHz_800Hz.cf32"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(800.0), None));
+        let h = RawHints::from_path(Path::new("x_7074kHz_12.8kHz.cf32"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(12_800.0), None));
+        let h = RawHints::from_path(Path::new("x_7GHz_12800Hz.cf32"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(12_800.0), None));
+        let h = RawHints::from_path(Path::new("x_7100kHz_14070000Hz_IQ.wav"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(14_070_000.0), None));
+        // Documented consequence of the rule: a kHz token directly followed by an Hz token is
+        // read as centre + rate, so a name that really means "48 kHz, 44.1 kHz" is taken so.
+        let h = RawHints::from_path(Path::new("rec_48kHz_44100Hz.cf32"));
+        assert_eq!(
+            (h.center_hz, h.sample_rate),
+            (Some(48_000.0), Some(44_100.0))
+        );
+        // The SDRuno style (".wav" glued to the kHz token) and an explicit rate token win.
+        let h = RawHints::from_path(Path::new(
+            "SDRuno_20251021_071515Z_14485kHz.wav_10845000HZ_48000SPS.cf32",
+        ));
+        assert_eq!(
+            (h.center_hz, h.sample_rate),
+            (Some(10_845_000.0), Some(48_000.0))
+        );
+        let h = RawHints::from_path(Path::new("x_7074kHz_12800Hz_48000SPS.cf32"));
+        assert_eq!(
+            (h.center_hz, h.sample_rate),
+            (Some(12_800.0), Some(48_000.0))
+        );
+        let h = RawHints::from_path(Path::new("gqrx_20200101_120000_145000000_2400000_fc.raw"));
+        assert_eq!((h.center_hz, h.sample_rate), (Some(145e6), Some(2.4e6)));
     }
 
     #[test]

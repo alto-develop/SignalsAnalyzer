@@ -4,6 +4,13 @@ All notable changes to Signals Analyzer. Versions follow [Semantic Versioning](h
 
 ## [Unreleased]
 
+### Added
+- **RF64 / BW64 WAV and the `auxi` chunk** (F-8, F-9). Recordings above 4 GiB (SDR Console, SDR-Radio.com) open: the `ds64` chunk gives the real data size (also when the `data` size field is 0xFFFFFFFF), the frame count comes from the data size and the block alignment (SDR Console writes `ds64` sampleCount as channels × frames, which is ignored), and a `LIST` chunk after the data is no longer read as samples. The `auxi` chunk (UTF-16 XML of SDR Console) gives the centre frequency, start time (UTC), radio model and program: they appear in `sa info`, `sa preview` and the Info panel. Float32 samples are shown as stored (RTL-SDR raw ±128, SDRplay raw ±1400). The classic binary `auxi` of SpectraVue / HDSDR is not decoded yet.
+- **Scanner file names** (F-9): in a raw file name a `<n>kHz` or `<n>MHz` token directly followed by `_<n>Hz` (1 kHz to below 10 MHz) is the centre frequency and the sample rate, e.g. `…_7074kHz_12800Hz_…cf32` (centre 7.074 MHz, 12.8 kHz). Other names are read as before (a lone `Hz` / `kHz` token is the centre); a `.sigmf-meta` next to the data and `--raw-sr` win over the name.
+
+### Changed
+- A WAV with an `auxi` centre of 0 Hz shows no centre (0 means "not set").
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
