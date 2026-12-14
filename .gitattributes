@@ -1,2 +1,7 @@
 # Shell scripts run under bash (Git Bash on Windows CI): always LF, never CRLF.
 *.sh text eol=lf
+
+# SigMF fixtures: the data is binary, the metadata is compared byte for byte (no CRLF
+# conversion on a Windows checkout).
+*.sigmf-data binary
+*.sigmf-meta -text

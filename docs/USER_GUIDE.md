@@ -97,6 +97,33 @@ or a `.sigmf` archive.
   each capture of a multi-capture recording, the annotations (time span, band relative to the
   centre, label, comment) and, in the collapsed **Metadata** section, every extension key of
   the file (`tracker:doppler`, `vrt:rx_gain`…).
+* **Annotations** (`core:label`, `core:comment`, `core:sample_start` / `core:sample_count`,
+  `core:freq_lower_edge` / `core:freq_upper_edge`) are drawn on the plots, as dataset tools
+  show them. On the **sonogram** each is an outlined, translucent rectangle (time span × frequency
+  band) with its label at the top left; every distinct label has its own colour. Hover a rectangle
+  for the label, comment, start / stop time, lower / upper edge (absolute RF and relative to the
+  centre) and the width. On the **Spectrum** each annotation that overlaps the spectrum's time
+  fragment (all of them for the whole signal) is a shaded band between its edges, with the label.
+  The edges are absolute RF Hz; the plots use Hz from the centre, so the capture's
+  `core:frequency` is subtracted (with several captures, the one that covers the annotation's
+  start). A missing edge leaves the band open on that side, a missing `core:sample_count` runs to
+  the end, a count past the end is clipped, edges the wrong way round are swapped. Annotations
+  outside the visible range are not drawn; a band that reaches past the view is clipped and its
+  outline is open on that side. **Options ▸ Show annotations** (on by default, remembered) hides
+  them; `--no-annotations` hides them for one run. `sa info` prints each annotation's band, width
+  and the mean power in the band against the neighbouring bands ("in-band +10.0 dB vs outside").
+
+  *After operations:* a window made by **Copy** (the fragment's own time starts at 0; annotations
+  outside it are gone), **Remove DC offset**, the band filters (Filter, Remove band, Remove
+  rectangle), Limiter, LPF / HPF / RRC and **Resample** keeps them exactly (they are stored in
+  seconds and Hz); **Shift spectrum** keeps them and moves them with the signal. Every other
+  operation (Shift band down, Shift & resample, I/Q → Real, the inversions, detectors,
+  correlations, Derivative, Correction of BR, ISD…) makes a window without annotations, since
+  the axes no longer mean the same. An opened segment ("Open a segment") keeps the annotations
+  that overlap it, with their times counted from the segment's start; a restored session reads
+  them from the file again. In a real (`r…`) recording the edges are Hz from the capture's centre too
+  (a centre of 0 uses them as given), drawn on the 0 … sample rate / 2 axis. A complex band moved past
+  half the sample rate by a shift is clipped, not wrapped.
 * A multi-channel recording (`core:num_channels` > 1) and an archive with several recordings
   show a **Channel** / **Recording** picker under the info box: the preview follows it and
   Ok opens that channel / recording by its metadata (centre frequency, annotations and the
@@ -446,6 +473,9 @@ The choice is remembered between runs.
 WaveForm, ACF and CCF windows (see [WaveForm window](#waveform-window)); off, these plots have
 no scales, as before. The sonogram, Harmonics and the egui plot windows (Spectrum, AOF, FSK,
 OFDM) always have theirs. Remembered between runs.
+
+**Options ▸ Show annotations** (on by default, remembered) draws the annotations of a SigMF
+file on the sonogram and the Spectrum windows (see SigMF recordings).
 
 **Options ▸ Theme** switches the look of every window at once: **System** (the default,
 follows the light / dark setting of the operating system), **Light** or **Dark**. **Options ▸

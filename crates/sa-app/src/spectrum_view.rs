@@ -127,6 +127,9 @@ pub struct SpectrumWin {
     job_band: Option<(f64, f64)>,
     /// A peak re-pick job is running.
     peaks_pending: bool,
+    /// Annotations of the source document (F-11) and the time span (s) of the fragment this
+    /// spectrum is of, set by the app every frame; drawn when Options ▸ Show annotations is on.
+    annotations: Option<(Arc<sa_core::AnnotationSet>, (f64, f64))>,
 }
 
 /// Session state of a Spectrum window (E-5); the spectrum is recomputed.
@@ -220,7 +223,19 @@ impl SpectrumWin {
             peaks_band: None,
             job_band: sel.freq,
             peaks_pending: false,
+            annotations: None,
         }
+    }
+
+    /// The annotations of the source and the span (s) of its fragment (the whole signal
+    /// without V markers) for the bands drawn in the plot.
+    pub fn set_annotations(&mut self, a: Option<(Arc<sa_core::AnnotationSet>, (f64, f64))>) {
+        self.annotations = a;
+    }
+
+    /// The V range of the fragment, samples (`None`: the whole signal).
+    pub fn fragment(&self) -> Option<(usize, usize)> {
+        self.sel.time
     }
 
     /// The selection of a new spectrum job: the V range, and the latest H band for its peak
@@ -526,6 +541,11 @@ impl SpectrumWin {
             ink(Color32::from_rgb(255, 110, 255)),
         );
         let full_x = self.full_x();
+        let notes = self
+            .annotations
+            .clone()
+            .filter(|_| crate::annotations_view::show_annotations(ui.ctx()));
+        let visuals = notes.is_some().then(|| ui.visuals().clone());
         let spec = crate::plot_util::NavSpec {
             id: egui::Id::unique(("sp_nav", self.id)),
             full_x: full_x.unwrap_or((0.0, 0.0)),
@@ -555,6 +575,28 @@ impl SpectrumWin {
                         )
                         .anchor(egui::Align2::CENTER_BOTTOM),
                     );
+                }
+            }
+            if let (Some((set, span)), Some(visuals)) = (&notes, &visuals) {
+                let (x0, x1) = (b.min()[0], b.max()[0]);
+                let top = b.max()[1];
+                for (a, clip) in crate::annotations_view::spectrum_bands(set, *span, (x0, x1)) {
+                    let c = crate::annotations_view::spectrum_colour(visuals, a);
+                    pu.span(
+                        Span::new(a.title(), clip.lo..=clip.hi)
+                            .fill(c.gamma_multiply(0.18))
+                            .border(egui::Stroke::new(1.0, c.gamma_multiply(0.7))),
+                    );
+                    if !a.title().is_empty() {
+                        pu.text(
+                            egui_plot::Text::new(
+                                "",
+                                PlotPoint::new(clip.lo, top),
+                                RichText::new(a.title()).color(c),
+                            )
+                            .anchor(egui::Align2::LEFT_TOP),
+                        );
+                    }
                 }
             }
             if let Some((a, c)) = markers {

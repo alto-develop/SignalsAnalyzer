@@ -64,6 +64,9 @@ pub struct Settings {
     /// Options ▸ Show scales (U-21): X / Y scales in the WF and ACF / CCF windows. On by
     /// default, also for a file written before this option.
     pub show_scales: bool,
+    /// Options ▸ Show annotations (F-11): SigMF annotations drawn on the sonogram and
+    /// spectrum. On by default, also for a file written before this option.
+    pub show_annotations: bool,
 }
 
 impl Default for Settings {
@@ -76,6 +79,7 @@ impl Default for Settings {
             markers_on_screen: true,
             info_default: false,
             show_scales: true,
+            show_annotations: true,
         }
     }
 }
@@ -156,6 +160,7 @@ mod tests {
             markers_on_screen: false,
             info_default: true,
             show_scales: false,
+            show_annotations: false,
         };
         s.save_to(&f).unwrap();
         assert_eq!(Settings::load_from(&f), s);
@@ -259,6 +264,26 @@ mod tests {
             let text = std::fs::read_to_string(&f).unwrap();
             assert!(text.contains(&format!(r#""show_scales": {on}"#)), "{text}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// F-11: Show annotations is on by default (also for an older file) and off is remembered.
+    #[test]
+    fn show_annotations_defaults_on_and_round_trips() {
+        assert!(Settings::default().show_annotations);
+        let dir = std::env::temp_dir().join(format!("sa-settings-ann-{}", std::process::id()));
+        let f = dir.join("settings.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&f, r#"{"show_scales": false}"#).unwrap();
+        assert!(Settings::load_from(&f).show_annotations);
+        let s = Settings {
+            show_annotations: false,
+            ..Settings::default()
+        };
+        s.save_to(&f).unwrap();
+        assert!(!Settings::load_from(&f).show_annotations);
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(text.contains(r#""show_annotations": false"#), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -91,6 +91,13 @@ sa info set.sigmf --recording 2   # the second recording of an archive
 sa info multi.sigmf-meta --channel 1   # channel 2 of a multi-channel recording (0-based)
 ```
 
+`sa info` of a SigMF file lists the annotations and, for each with both frequency edges, its band
+relative to the centre, the width and a sanity check: the mean power in the band against the mean
+power of the neighbouring bands of the same width (`in-band +10.0 dB vs outside`, from an averaged
+spectrum of the annotated time span of channel 1, at most its first 2^20 samples; at most 50
+annotations). The application draws the annotations on the sonogram and the Spectrum
+(`signals-analyzer --no-annotations` hides them).
+
 All SigMF datatypes are read (`cf64 cf32 ci32 ci16 ci8 cu32 cu16 cu8` and the real `r…`
 types, `_le` / `_be`); integers are scaled to ±1, unsigned types are offset binary. Invalid
 metadata (no `core:datatype` or `core:sample_rate`, an unknown datatype, a data size that is

@@ -1159,9 +1159,10 @@ impl Recording {
         if let (Some(lo), Some(hi)) = (a.freq_lower_edge, a.freq_upper_edge) {
             match self.meta.centre_frequency() {
                 Some(c) => s.push_str(&format!(
-                    ", {} … {} Hz from the centre",
+                    ", {} … {} Hz from the centre (width {} Hz)",
                     num(lo - c),
-                    num(hi - c)
+                    num(hi - c),
+                    num((hi - lo).abs())
                 )),
                 None => s.push_str(&format!(", {} … {} Hz", num(lo), num(hi))),
             }
@@ -1173,6 +1174,142 @@ impl Recording {
             s.push_str(&format!(" — {c}"));
         }
         s
+    }
+
+    /// RF centre frequency that applies to the annotation starting at sample `sample`: the
+    /// capture segment that covers it (the last capture starting at or before it; before the
+    /// first capture, the first one). A capture without `core:frequency` carries the
+    /// previous capture's forward (the first capture with one, when none precedes).
+    pub fn centre_at(&self, sample: u64) -> Option<f64> {
+        let caps = &self.meta.captures;
+        let k = caps
+            .partition_point(|c| c.sample_start <= sample)
+            .saturating_sub(1);
+        caps.get(..=k.min(caps.len().saturating_sub(1)))
+            .and_then(|s| s.iter().rev().find_map(|c| c.frequency))
+            .or_else(|| caps.iter().find_map(|c| c.frequency))
+    }
+
+    /// The annotations as drawn on the document's axes (F-11): seconds from the start of the
+    /// document and baseband Hz relative to the centre ([`sa_core::AnnotationSet`]).
+    ///
+    /// * `window`: the frames of the recording the document holds (`None`: all). Time 0 is
+    ///   the window's start; spans are clipped to it and annotations wholly outside are
+    ///   dropped (counted in [`sa_core::AnnotationSet::dropped`]).
+    /// * A missing `core:sample_count` runs to the end of the data; a count past the end is
+    ///   clipped; start and count are sample indices of the SigMF stream (when capture
+    ///   headers split the data, the first capture's `core:sample_start` is time 0).
+    /// * Frequency edges are absolute RF Hz; the centre is the capture that covers the
+    ///   annotation's start ([`Recording::centre_at`]). Without any `core:frequency` the
+    ///   edges are taken as baseband Hz (a note says so). Edges the wrong way round are
+    ///   swapped. A missing edge leaves the band open on that side (both missing: the whole
+    ///   band).
+    /// * Real (`r…`) data: the same rule (edges relative to the capture's centre); the
+    ///   document's axis is 0 … sample rate / 2, so only the part of the band above 0 is
+    ///   visible. With a centre of 0 (a real baseband recording) the edges are used as given.
+    ///   A note is added when a real recording has a non-zero centre.
+    /// * Labels get palette colours by first appearance (`label`, else `comment`).
+    pub fn annotation_set(&self, window: Option<Segment>) -> sa_core::AnnotationSet {
+        use sa_core::{Annotation as Placed, PALETTE_LEN};
+        let sr = self.meta.sample_rate;
+        let total = self.frames();
+        let origin = if self.segments.is_empty() {
+            0
+        } else {
+            self.meta.captures.first().map_or(0, |c| c.sample_start)
+        };
+        let win = window.map_or(Segment::new(0, total), |w| w.clamp(total));
+        let (w0, w1) = (
+            origin.saturating_add(win.start),
+            origin.saturating_add(win.end()),
+        );
+        let end_of_data = origin.saturating_add(total);
+        let sec = |from: u64, to: u64| to.saturating_sub(from) as f64 / sr;
+        let mut items = Vec::new();
+        let mut dropped = 0;
+        let mut notes = Vec::new();
+        let (mut swapped, mut no_centre) = (0usize, 0usize);
+        let mut palette: Vec<&str> = Vec::new();
+        for (i, a) in self.meta.annotations.iter().enumerate() {
+            let s = a.sample_start;
+            let e = match a.sample_count {
+                Some(n) => s.saturating_add(n),
+                None => end_of_data,
+            };
+            let inside = if s == e {
+                s >= w0 && s <= w1
+            } else {
+                s < w1 && e > w0
+            };
+            if !inside {
+                dropped += 1;
+                continue;
+            }
+            let (c0, c1) = (s.clamp(w0, w1), e.clamp(w0, w1));
+            let centre = self.centre_at(s);
+            let rel = |f: f64| f - centre.unwrap_or(0.0);
+            let (mut f_lo, mut f_hi) = (a.freq_lower_edge.map(rel), a.freq_upper_edge.map(rel));
+            let mut sw = false;
+            if let (Some(l), Some(h)) = (f_lo, f_hi)
+                && l > h
+            {
+                (f_lo, f_hi) = (Some(h), Some(l));
+                sw = true;
+                swapped += 1;
+            }
+            if centre.is_none() && (f_lo.is_some() || f_hi.is_some()) {
+                no_centre += 1;
+            }
+            let key = a
+                .label
+                .as_deref()
+                .filter(|l| !l.is_empty())
+                .or(a.comment.as_deref())
+                .unwrap_or("");
+            let colour = match palette.iter().position(|k| *k == key) {
+                Some(p) => p,
+                None => {
+                    palette.push(key);
+                    palette.len() - 1
+                }
+            } % PALETTE_LEN;
+            items.push(Placed {
+                number: i + 1,
+                t0: sec(w0, c0),
+                t1: sec(w0, c1),
+                f_lo,
+                f_hi,
+                centre,
+                label: a.label.clone(),
+                comment: a.comment.clone(),
+                colour: colour as u8,
+                swapped: sw,
+            });
+        }
+        if swapped > 0 {
+            notes.push(format!(
+                "{swapped} annotation(s) had core:freq_lower_edge above core:freq_upper_edge: swapped"
+            ));
+        }
+        let real_off_centre = !self.meta.datatype.complex
+            && items.iter().any(|a| {
+                a.centre.is_some_and(|c| c != 0.0) && (a.f_lo.is_some() || a.f_hi.is_some())
+            });
+        if real_off_centre {
+            notes.push(
+                "real (r…) recording with a centre frequency: annotation edges are Hz from the \
+                 centre, as for I/Q, and drawn on the 0 … sample rate / 2 axis (a band below \
+                 the centre is clipped)"
+                    .to_string(),
+            );
+        }
+        if no_centre > 0 {
+            notes.push(format!(
+                "{no_centre} annotation(s) have frequency edges but the recording has no \
+                 core:frequency: the edges are taken as Hz from the centre"
+            ));
+        }
+        sa_core::AnnotationSet::new(items, dropped, notes)
     }
 
     /// Extension keys (namespaced, e.g. `tracker:doppler`) of `global` and of the first

@@ -5,6 +5,7 @@
 )]
 //! Signals Analyzer desktop application.
 
+mod annotations_view;
 mod aof_view;
 mod app;
 mod audio;
@@ -208,6 +209,9 @@ struct Args {
     /// Options ▸ Bright icons on for this run (not remembered).
     #[arg(long)]
     bright_icons: bool,
+    /// Hide SigMF annotations for this run (Options ▸ Show annotations is not changed).
+    #[arg(long)]
+    no_annotations: bool,
     /// Section of Help ▸ User Guide shown by `--show help`: its anchor (e.g. `phaseplane`,
     /// `ofdm-analysis`) as in the guide's links.
     #[arg(long, value_name = "SLUG")]
@@ -506,6 +510,7 @@ fn main() -> eframe::Result {
         new_windows_cascaded,
         theme,
         bright_icons: args.bright_icons,
+        no_annotations: args.no_annotations,
         generate,
         show_shortcuts,
         show_menu,

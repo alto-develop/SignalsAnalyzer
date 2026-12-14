@@ -410,6 +410,9 @@ pub struct SonogramView {
     /// Measurement of Freq of the popup is disabled for this reason (Harmonics window while
     /// Stⁿ calculates or a measurement runs).
     pub measure_block: Option<String>,
+    /// Annotations of the document's file (SigMF, F-11), drawn when Options ▸ Show
+    /// annotations is on.
+    pub annotations: Option<Arc<sa_core::AnnotationSet>>,
     /// Screenshot mode: open the popup menu / the R/S preset list in the next frame.
     pub force_popup: bool,
     pub force_presets: bool,
@@ -509,6 +512,7 @@ impl SonogramView {
             control_hz: None,
             harm_map: None,
             measure_block: None,
+            annotations: None,
             force_popup: false,
             force_presets: false,
             compact_bar: false,
@@ -994,6 +998,7 @@ impl SonogramView {
         }
         self.popup_menu(ui, plot, &mut actions);
         self.paint_plot(ui, plot, render_ok);
+        self.paint_annotations(ui, plot);
         self.paint_markers(ui, plot, sel);
         self.paint_labels(ui, plot);
         self.paint_axes(ui, plot, faxis, taxis);
@@ -2102,6 +2107,32 @@ impl SonogramView {
         let (out, missing) = w.view(&reqs, still);
         self.hres_missing = missing;
         out
+    }
+
+    /// SigMF annotations (F-11): outlined, labelled rectangles under the markers, and a
+    /// tooltip for the one under the pointer (not while a marker is dragged).
+    fn paint_annotations(&self, ui: &egui::Ui, plot: Rect) {
+        let Some(set) = self.annotations.as_ref().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        if !crate::annotations_view::show_annotations(ui.ctx()) {
+            return;
+        }
+        let r = self.view.r;
+        let view = crate::annotations_view::View {
+            plot,
+            t0: r.t0,
+            t1: r.t1,
+            f_lo: r.f_lo,
+            f_hi: r.f_hi,
+        };
+        let hover = (self.drag.is_none() && self.menu.is_none() && ui.rect_contains_pointer(plot))
+            .then(|| ui.input(|i| i.pointer.hover_pos()))
+            .flatten();
+        let painter = ui.painter_at(plot);
+        if let Some((a, _)) = crate::annotations_view::paint_sonogram(&painter, &view, set, hover) {
+            crate::annotations_view::show_tooltip(ui, self.model_id, a);
+        }
     }
 
     fn paint_markers(&self, ui: &egui::Ui, plot: Rect, sel: &Selection) {

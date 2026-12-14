@@ -1,0 +1,27 @@
+{
+  "global": {
+    "core:datatype": "cf32_le",
+    "core:sample_rate": 12800.0,
+    "core:version": "1.2.0",
+    "core:description": "HF WEFAX Scanner (wefax) - Northwood_11086",
+    "core:author": "wefax_scanner_full.py",
+    "core:hw": "RTL-SDR + 125MHz Upconverter"
+  },
+  "captures": [
+    {
+      "core:sample_start": 0,
+      "core:frequency": 11086500.0,
+      "core:datetime": "2026-12-12T08:01:08.245848Z"
+    }
+  ],
+  "annotations": [
+    {
+      "core:sample_start": 0,
+      "core:sample_count": 38400,
+      "core:freq_lower_edge": 11086750.0,
+      "core:freq_upper_edge": 11089050.0,
+      "core:label": "WEFAX",
+      "core:comment": "Station: Northwood_11086, SNR: 8.7 dB"
+    }
+  ]
+}

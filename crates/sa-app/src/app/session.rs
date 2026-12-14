@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use eframe::egui::{self, Id, RichText};
 use sa_core::{DocId, Signal};
@@ -546,6 +547,7 @@ impl SaApp {
     pub(crate) fn finish_reopen(
         &mut self,
         docs: Vec<(DocId, Signal, crate::overview::Overview)>,
+        mut annotations: HashMap<DocId, Arc<sa_core::AnnotationSet>>,
         failed: Vec<(DocId, String)>,
         wanted: Vec<DocId>,
         purpose: ReopenPurpose,
@@ -579,6 +581,7 @@ impl SaApp {
                 recipe: None,
                 source: None,
                 reuse_id: Some(id),
+                annotations: annotations.remove(&id),
             };
             self.add_document(l);
             if !self.graph.contains(id) {
