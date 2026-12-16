@@ -1051,3 +1051,28 @@ fn info_statistics_skip_capture_headers() {
         "sa info statistics include the capture header bytes as samples: peaks {peaks:?}\n{t}"
     );
 }
+
+/// F-11: `sa info` of the WEFAX fixture prints the annotation's band relative to the centre,
+/// its width and the in-band power against the neighbourhood.
+#[test]
+fn info_prints_annotation_band_and_contrast() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../sa-app/tests/data/wefax_northwood.sigmf-meta");
+    let t = ok(&["info", s(&f)]);
+    assert!(
+        t.contains("250 … 2550 Hz from the centre (width 2300 Hz)"),
+        "{t}"
+    );
+    let line = t
+        .lines()
+        .find(|l| l.contains("Annotation 1:") && l.contains("in-band"))
+        .unwrap_or_else(|| panic!("{t}"));
+    assert!(line.contains("width 2300 Hz"), "{line}");
+    let db: f64 = line
+        .split("in-band ")
+        .nth(1)
+        .and_then(|r| r.split(" dB").next())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| panic!("{line}"));
+    assert!(db > 3.0, "{line}");
+}

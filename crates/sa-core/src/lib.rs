@@ -9,12 +9,14 @@
 //!   describing the operation that produced it (G-3).
 //! * [`format`]: info fields A–G (M-2), `MM:SS.mmm.uuu` times, axis ticks and labels.
 
+pub mod annotations;
 pub mod doc;
 pub mod format;
 pub mod params;
 pub mod samples;
 pub mod selection;
 
+pub use annotations::{Annotation, AnnotationSet, BandClip, PALETTE_LEN};
 pub use doc::{DemodHints, DocGraph, DocId, DocMeta, DocNode, OpRecord};
 pub use num_complex::Complex32;
 pub use params::{OfdmInfo, Param, ParamSource, SignalParams};

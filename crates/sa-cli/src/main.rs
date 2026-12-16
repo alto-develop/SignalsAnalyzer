@@ -2261,6 +2261,7 @@ fn info(a: &InfoArgs, out: &mut impl Write) -> Result<()> {
                 writeln!(out, "{k}: {v}")?;
             }
         }
+        sigmf_annotation_checks(out, &rec)?;
         let ext = rec.extension_lines();
         if !ext.is_empty() {
             writeln!(out, "Metadata:")?;
@@ -2399,6 +2400,78 @@ fn info(a: &InfoArgs, out: &mut impl Write) -> Result<()> {
         let s = w.read(ChannelSelection::Single(c))?;
         let label = ChannelSelection::Single(c).describe();
         print_stats(out, &label, &s)?;
+    }
+    Ok(())
+}
+
+/// Most annotations of a SigMF file whose in-band power `sa info` measures.
+const MAX_ANNOTATION_CHECKS: usize = 50;
+
+/// `sa info` of a SigMF file: for each annotation (F-11) the band as drawn on the plots
+/// (relative to the centre, width) and a plain sanity check: the mean power inside the band
+/// against the mean power of the neighbouring bands of the same width, from an averaged
+/// spectrum of the annotated time span of channel 1 (at most its first 2^20 samples). Only for
+/// annotations with both frequency edges; at most [`MAX_ANNOTATION_CHECKS`].
+fn sigmf_annotation_checks(out: &mut impl Write, rec: &sa_io::sigmf::Recording) -> Result<()> {
+    let set = rec.annotation_set(None);
+    if set.is_empty() && set.dropped == 0 {
+        return Ok(());
+    }
+    let sr = rec.meta.sample_rate;
+    writeln!(out, "Annotation bands (relative to the centre):")?;
+    for a in set.items().iter().take(MAX_ANNOTATION_CHECKS) {
+        let mut line = format!("  Annotation {}:", a.number);
+        let (Some(lo), Some(hi)) = (a.f_lo, a.f_hi) else {
+            line.push_str(" no frequency band (not checked)");
+            writeln!(out, "{line}")?;
+            continue;
+        };
+        line.push_str(&format!(
+            " {lo} … {hi} Hz, width {} Hz, {:.6} … {:.6} s",
+            hi - lo,
+            a.t0,
+            a.t1
+        ));
+        let start = (a.t0 * sr).round().max(0.0) as u64;
+        let len = ((a.t1 - a.t0) * sr).round().max(0.0) as u64;
+        let len = len.min(sa_analysis::annotations::CONTRAST_MAX_SAMPLES as u64);
+        if len < 64 {
+            line.push_str("; in-band power not measured (the span has fewer than 64 samples)");
+            writeln!(out, "{line}")?;
+            continue;
+        }
+        let read =
+            rec.read_segment_with_progress(0, Some(sa_io::Segment::new(start, len)), &mut |_| {
+                std::ops::ControlFlow::Continue(())
+            });
+        match read {
+            Err(e) => line.push_str(&format!("; in-band power not measured (reading the samples failed: {e})")),
+            Ok(s) => match sa_analysis::annotations::band_contrast(&s.samples, sr, (0, s.info.len), (lo, hi)) {
+                Some(c) => line.push_str(&format!(
+                    "; in-band {:+.1} dB vs outside ({:.1} dB in the band, {:.1} dB around it)",
+                    c.contrast_db(),
+                    c.inside_db,
+                    c.outside_db
+                )),
+                None => line.push_str(
+                    "; in-band power not measured (the band is outside the spectrum or covers all of it)",
+                ),
+            },
+        }
+        writeln!(out, "{line}")?;
+    }
+    if set.len() > MAX_ANNOTATION_CHECKS {
+        writeln!(out, "  … {} more", set.len() - MAX_ANNOTATION_CHECKS)?;
+    }
+    if set.dropped > 0 {
+        writeln!(
+            out,
+            "  {} annotation(s) start after the last sample or end before the first: not listed",
+            set.dropped
+        )?;
+    }
+    for n in &set.notes {
+        writeln!(out, "  Note: {n}")?;
     }
     Ok(())
 }

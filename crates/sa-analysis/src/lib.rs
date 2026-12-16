@@ -30,6 +30,7 @@
 //!
 //! This crate must never depend on UI crates; every module is callable from `sa-cli`.
 
+pub mod annotations;
 pub mod export;
 pub mod fsk;
 pub mod hres_view;

@@ -193,6 +193,9 @@ pub enum JobResult {
     /// Documents recomputed for Undo / Redo / Reopen / a session (X-3, E-5), parents first.
     Reopened {
         docs: Vec<(DocId, Signal, Overview)>,
+        /// Annotations (F-11) of the recomputed documents that are SigMF files; the other
+        /// documents get theirs from their parent.
+        annotations: std::collections::HashMap<DocId, std::sync::Arc<sa_core::AnnotationSet>>,
         failed: Vec<(DocId, String)>,
         /// The documents asked for (failures of other ids are ancestors).
         wanted: Vec<DocId>,
@@ -250,6 +253,7 @@ pub fn run_reopen(input: ReopenInput, ctx: &JobContext) -> JobBody {
     let cancelled = |input: &ReopenInput| -> JobBody {
         Ok(Ok(JobResult::Reopened {
             docs: Vec::new(),
+            annotations: Default::default(),
             failed: input
                 .wanted
                 .iter()
@@ -270,9 +274,13 @@ pub fn run_reopen(input: ReopenInput, ctx: &JobContext) -> JobBody {
         return cancelled(&input);
     };
     let mut docs = Vec::with_capacity(out.nodes.len());
+    let mut annotations = std::collections::HashMap::new();
     for n in out.nodes {
         if ctx.is_cancelled() {
             return cancelled(&input);
+        }
+        if let Some(set) = reopen_annotations(&input, n.id) {
+            annotations.insert(DocId(n.id), set);
         }
         let ov = overview::compute(
             &n.signal.samples,
@@ -283,6 +291,7 @@ pub fn run_reopen(input: ReopenInput, ctx: &JobContext) -> JobBody {
     }
     Ok(Ok(JobResult::Reopened {
         docs,
+        annotations,
         failed: out
             .failed
             .into_iter()
@@ -291,6 +300,30 @@ pub fn run_reopen(input: ReopenInput, ctx: &JobContext) -> JobBody {
         wanted: input.wanted,
         purpose: input.purpose,
     }))
+}
+
+/// The annotations (F-11) of node `id` when it is a SigMF file (or a segment of one) read from
+/// a source: placed on the document's axes from the file's metadata (only the metadata is
+/// read). `None` for every other node: results of operations get theirs from the parent.
+fn reopen_annotations(
+    input: &ReopenInput,
+    id: u64,
+) -> Option<std::sync::Arc<sa_core::AnnotationSet>> {
+    let node = input.nodes.iter().find(|n| n.id == id)?;
+    let sa_session::Recipe::Open { source, .. } = &node.recipe else {
+        return None;
+    };
+    let src = input.sources.get(*source)?;
+    let sa_session::OpenSpec::Sigmf { recording, .. } = &src.open else {
+        return None;
+    };
+    let path = match input.choices.get(*source)? {
+        sa_session::SourceChoice::Use(p) => p,
+        sa_session::SourceChoice::Skip => return None,
+    };
+    let rec = sa_io::sigmf::Recording::open(path, *recording).ok()?;
+    let set = rec.annotation_set(src.segment);
+    (!set.is_empty()).then(|| std::sync::Arc::new(set))
 }
 
 /// File ▸ Open Session…: read the session and check its sources' fingerprints (reads ≤ 2 MiB
@@ -346,6 +379,9 @@ pub struct Loaded {
     pub source: Option<SourceSpec>,
     /// Insert under this (previously allocated) id: Redo, Reopen, session restore.
     pub reuse_id: Option<DocId>,
+    /// Annotations of the file (SigMF) placed on the document's axes (F-11); results of
+    /// operations get theirs from the parent in `add_document`.
+    pub annotations: Option<std::sync::Arc<sa_core::AnnotationSet>>,
 }
 
 /// A source file and how it was opened (E-5).
@@ -546,6 +582,7 @@ pub fn load_with(
             ControlFlow::Continue(())
         }
     };
+    let mut annotations = None;
     let res = match source {
         LoadSource::Wav(sel) => WavFile::open(&path).and_then(|w| {
             let f = w.format();
@@ -626,6 +663,10 @@ pub fn load_with(
             .and_then(|r| {
                 let details = sigmf_details(&r, channel);
                 let sig = r.read_segment_with_progress(channel, segment, &mut progress)?;
+                let set = r.annotation_set(segment);
+                if !set.is_empty() {
+                    annotations = Some(std::sync::Arc::new(set));
+                }
                 let op = OpRecord::new(
                     "open_sigmf",
                     json!({
@@ -727,6 +768,7 @@ pub fn load_with(
         recipe: None,
         source: Some(spec),
         reuse_id: None,
+        annotations,
     }))))
 }
 
@@ -829,6 +871,7 @@ pub fn run_op(op: Operation, input: OpInput, ctx: &JobContext) -> JobBody {
         }),
         source: None,
         reuse_id: None,
+        annotations: None,
     }))))
 }
 
@@ -1168,6 +1211,7 @@ pub fn run_demo(kind: DemoKind, ctx: &JobContext) -> JobBody {
         }),
         source: None,
         reuse_id: None,
+        annotations: None,
     }))))
 }
 
@@ -1299,6 +1343,7 @@ pub fn run_isd_output(
         }),
         source: None,
         reuse_id: None,
+        annotations: None,
     }))))
 }
 
@@ -1477,6 +1522,7 @@ pub fn run_generate(spec: sa_gen::GenSpec, target: GenTarget, ctx: &JobContext) 
                 }),
                 source: None,
                 reuse_id: None,
+                annotations: None,
             }))))
         }
         GenTarget::Save { path, format } => {
