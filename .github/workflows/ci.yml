@@ -49,6 +49,48 @@ jobs:
         shell: bash
         run: scripts/test.sh fast --no-fail-fast
 
+  python:
+    name: python ${{ matrix.python }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system packages (build of sa-cli)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libgl1-mesa-dev libvulkan-dev libfontconfig1-dev libasound2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the sa command line
+        run: cargo build -p sa-cli --bin sa
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install the package and pytest
+        run: python -m pip install ./python pytest pandas
+
+      - name: Test the Python wrapper
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export SA_BIN="$PWD/target/debug/sa.exe"; else export SA_BIN="$PWD/target/debug/sa"; fi
+          python -m pytest -q python/tests
+
   ofdm:
     name: OFDM suites (release)
     runs-on: ubuntu-latest
