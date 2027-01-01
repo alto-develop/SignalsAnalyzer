@@ -4,6 +4,9 @@ All notable changes to Signals Analyzer. Versions follow [Semantic Versioning](h
 
 ## [Unreleased]
 
+### Added
+- **Python wrapper** (`python/`, not in SA): `pip install ./python` gives `signalsanalyzer.info()`, `classify()` and `batch()` over files and folders, returning dicts or a pandas DataFrame. It runs `sa batch --format json`, so it needs the `sa` executable (PATH, `SA_BIN` or `sa=`). No native extension.
+
 ## [0.19.0] - 2027-01-01
 
 ### Added

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "signalsanalyzer"
+version = "0.1.0"
+description = "Python wrapper around the Signals Analyzer `sa` command line: info and classify over many recordings"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }
+dependencies = []
+
+[project.optional-dependencies]
+pandas = ["pandas"]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["signalsanalyzer"]
