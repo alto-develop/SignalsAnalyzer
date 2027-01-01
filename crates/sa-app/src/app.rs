@@ -6548,6 +6548,13 @@ impl eframe::App for SaApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // U-17: a spectrum sees the H markers of this frame before a finished job delivers
+        // its result, otherwise the first zoom goes to the band of the previous frame.
+        for sp in &mut self.spectra {
+            if let Some(node) = self.graph.get(sp.doc) {
+                sp.sync_h(node.selection.freq);
+            }
+        }
         self.poll_jobs();
         self.sweep_pending_steps();
         self.handle_drops(ui);
